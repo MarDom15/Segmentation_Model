@@ -31,7 +31,7 @@ from sklearn.metrics import confusion_matrix
 from sklearn.metrics import confusion_matrix
 import numpy as np
 from tabulate import tabulate
-from colorama import Fore, Style
+from evaluation import CLASS_NAMES, evaluate_generator, metrics_per_class, normalized
 
 
 
@@ -358,8 +358,8 @@ model = load_model("C:/Users/mdomc/OneDrive/Dokumente/Unet_seg1/landcover_1_epoc
 
 # In[2]:
 
-# Loading the model.
-model = load_model(".hdf5", compile=False)
+# Loading the model saved above.
+model = load_model(chemin_complet, compile=False)
 model.compile('Adam', loss=sm.losses.categorical_focal_jaccard_loss, metrics=metrics)
 
 
@@ -422,122 +422,28 @@ print("Test IoU (Jaccard Coef):", test_metrics[2])"""
 # In[43]:
 
 
-# Évaluation du modèle
-#y_pred = model.predict(X_test)
-#y_pred_argmax = np.argmax(y_pred, axis=-1)
-#y_test_argmax = np.argmax(y_test, axis=-1)
+# Evaluation on all validation batches. The class order is defined in evaluation.py.
+confusion = evaluate_generator(model, val_img_gen, val_steps_per_epoch)
+rows = metrics_per_class(confusion)
 
+table_headers = ["Class", "Share of pixels", "Precision", "Recall", "F1-Score", "IoU"]
+print(tabulate(rows, headers=table_headers, tablefmt="grid", floatfmt=".4f"))
 
-# Test the model and obtain predictions.
-test_image_batch, test_mask_batch = val_img_gen.__next__()
-
-# Convert categories to integers for visualization and IoU calculation.
-test_mask_batch_argmax = np.argmax(test_mask_batch, axis=3)
-test_pred_batch = model.predict(test_image_batch)
-test_pred_batch_argmax = np.argmax(test_pred_batch, axis=3)
-
-
-# Obtenez les variables y_test_argmax et y_pred_argmax
-y_test_argmax = test_mask_batch_argmax
-y_pred_argmax = test_pred_batch_argmax
-
-# In[47]:
-
-# Defining the class names corresponding to the indices.
-class_names = ["unlabeled", "tree", "building", "water", "freespace"] #backgrund
-class_colors = {
-    0: (255, 0, 0),    # Rouge (Building)
-    1: (173, 216, 230),  # Vert clair (Freespace)
-    2: (0, 128, 0),    # Vert foncé (Tree)
-    3: (0, 0, 255),    # Bleu (Water)
-    4: (169, 169, 169)  # Gris (Unlabeled)
-}
-
-# Calculation of metrics per class.
-precision_per_class = precision_score(y_test_argmax.ravel(), y_pred_argmax.ravel(), average=None)
-recall_per_class = recall_score(y_test_argmax.ravel(), y_pred_argmax.ravel(), average=None)
-f1_per_class = f1_score(y_test_argmax.ravel(), y_pred_argmax.ravel(), average=None)
-confusion = confusion_matrix(y_test_argmax.ravel(), y_pred_argmax.ravel())
-
-
-# Preparing the data for the table.
-data = []
-for class_idx, class_name in enumerate(class_names):
-    precision_class = precision_per_class[class_idx]
-    recall_class = recall_per_class[class_idx]
-    f1_class = f1_per_class[class_idx]
-    color = class_colors.get(class_name, np.array([0, 0, 0]))  # Default color is black
-    data.append([
-        "\033[1m" + class_name + "\033[0m",
-        precision_class,
-        recall_class,
-        f1_class,
-        "\033[38;2;{};{};{}m".format(*color) + "███" + "\033[0m"  # Display color as a color block
-    ])
-
-data.append([
-    "\033[1m" + "Confusion Matrix:" + "\033[0m",
-    "",
-    "",
-    "",
-    "\n" + str(confusion)
-])
-
-# Displaying the formatted table
-table_headers = ["Classe", "Precision", "Recall", "F1-Score", "Couleur", "IuO"]
-table = tabulate(data, headers=table_headers, tablefmt="grid")
-print(table)
-
-
-# In[48]:
-
-# Calculating metrics for the overall/general case.
-precision = precision_score(y_test_argmax.ravel(), y_pred_argmax.ravel(), average='macro')
-recall = recall_score(y_test_argmax.ravel(), y_pred_argmax.ravel(), average='macro')
-f1 = f1_score(y_test_argmax.ravel(), y_pred_argmax.ravel(), average='macro')
-confusion = confusion_matrix(y_test_argmax.ravel(), y_pred_argmax.ravel())
-
-# Preparing the data for the table.
-data = [
-    ["\033[1m" + "Precision:" + "\033[0m", precision],
-    ["\033[1m" + "Recall:" + "\033[0m", recall],
-    ["\033[1m" + "F1-Score:" + "\033[0m", f1],
-    ["\033[1m" + "Confusion Matrix:" + "\033[0m", "\n" + str(confusion)]
-]
-
-# Afficher le tableau formaté
-table = tabulate(data, headers=["Métrique", "Valeur"], tablefmt="grid")
-print(table)
-
+# Macro average: every class counts the same, also the rare ones.
+macro = np.nanmean([row[2:] for row in rows], axis=0)
+print(tabulate([["macro average", *macro]], headers=["", *table_headers[2:]], tablefmt="grid", floatfmt=".4f"))
 
 
 # In[50]:
 
 
-# Calculating the confusion matrix (replace y_true and y_pred with your actual and predicted values).
-y_true = np.array([0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5])
-y_pred = np.array([0, 1, 1, 3, 4, 2, 0, 0, 2, 3, 4, 5])
-
-# Defining the class names corresponding to the indices.
-class_names = ["building", "freespace", "tree", "water", "unlabeled"] #backgrund
-
-# Creating a confusion matrix.
-confusion = confusion_matrix(y_true, y_pred)
-
-# Calculer les pourcentages normalisés
-confusion_percent = confusion.astype('float') / confusion.sum(axis=1)[:, np.newaxis]
-
-# Créer une colormap personnalisée avec des couleurs pour chaque classe
-#colors = ['red', 'green', 'yellow', 'blue', 'brown']
-#cmap = LinearSegmentedColormap.from_list("Custom", colors, N=len(colors))
-
-# Creating a custom chart.
+# Normalized confusion matrix of the real predictions.
 plt.figure(figsize=(10, 8))
-sns.heatmap(confusion_percent, annot=True, fmt=".2%", cmap=cmap, cbar=False,
-            xticklabels=class_names, yticklabels=class_names)
-plt.title("Matrice de Confusion Normalisée")
-plt.xlabel("Prédictions")
-plt.ylabel("Vraies étiquettes")
+sns.heatmap(normalized(confusion), annot=True, fmt=".2%", cmap="Blues", cbar=False,
+            xticklabels=CLASS_NAMES, yticklabels=CLASS_NAMES)
+plt.title("Normalized confusion matrix (validation data)")
+plt.xlabel("Prediction")
+plt.ylabel("True class")
 plt.show()
 
 
@@ -621,40 +527,6 @@ plt.xlabel('Epochs')
 plt.ylabel('IoU')
 plt.legend()
 plt.show()
-
-
-# In[59]:
-
-
-# Supposons que y_test_argmax et y_pred_argmax soient vos données de test et de prédiction respectivement
-conf_matrix = confusion_matrix(y_test_argmax.flatten(), y_pred_argmax.flatten())
-n_classes = conf_matrix.shape[0]
-
-# Mapping dictionary between class indices and label names.
-class_labels = {
-    0: 'Building',
-    1: 'freespace',
-    2: 'tree',
-    3: 'water',
-    4: 'unlabeled'   #backgrund
-}
-
-iou_per_class = []
-for i in range(n_classes):
-    intersection = conf_matrix[i, i]
-    union = np.sum(conf_matrix[i, :]) + np.sum(conf_matrix[:, i]) - intersection
-    iou = intersection / union if union != 0 else 0
-    iou_per_class.append(iou)
-
-table = []
-
-for i in range(n_classes):
-    class_name = class_labels[i]
-    table.append([class_name, f"{iou_per_class[i]:.4f}"])
-
-# Affichage du tableau avec des valeurs en gras
-table_headers = [Fore.GREEN + "Class" + Style.RESET_ALL, Fore.GREEN + "IoU" + Style.RESET_ALL]
-print(tabulate(table, headers=table_headers, tablefmt="grid"))
 
 
 # In[60]:
